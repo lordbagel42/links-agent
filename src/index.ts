@@ -1,10 +1,4 @@
-import {
-	matchShortLink,
-	notFoundResponse,
-	resolveShortLink,
-	appBase,
-	type Env
-} from '@lordbagel42/links-core';
+import { notFoundResponse, resolveRequest, type Env } from '@lordbagel42/links-core';
 
 /**
  * The redirect Worker.
@@ -18,6 +12,11 @@ import {
  * The resolution logic itself lives in `@lordbagel42/links-core`, which the
  * dashboard (lordbagel42/simple-link-shortener) also imports, so the two can
  * never drift.
+ *
+ * `resolveRequest` handles registered domains as well as the instance-wide
+ * `SHORT_PREFIX` / `SHORT_HOSTS` settings: a domain added in the dashboard
+ * starts serving here as soon as its Cloudflare route exists, with no redeploy
+ * and no config change.
  */
 export default {
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -29,20 +28,18 @@ export default {
 			return new Response('ok', { headers: { 'content-type': 'text/plain' } });
 		}
 
-		const match = matchShortLink(url, env);
-		if (match) {
-			return resolveShortLink(match.slug, {
-				request,
-				url,
-				env,
-				ctx,
-				cf: request.cf as unknown as Record<string, unknown> | undefined
-			});
-		}
+		const response = await resolveRequest({
+			request,
+			url,
+			env,
+			ctx,
+			cf: request.cf as unknown as Record<string, unknown> | undefined
+		});
+		if (response) return response;
 
 		// The bare short domain is a friendlier door to the dashboard than a 404.
 		if (url.pathname === '/' && env.APP_URL) {
-			return Response.redirect(appBase(env, url), 302);
+			return Response.redirect(env.APP_URL.replace(/\/+$/, ''), 302);
 		}
 
 		return notFoundResponse();

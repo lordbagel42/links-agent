@@ -5,7 +5,11 @@ The edge-placed redirect Worker for `raygen.dev` short links.
 Its entire job is to turn `raygen.dev/l/<slug>` or `link.raygen.dev/<slug>` into
 a 302 as fast as Cloudflare can manage: one KV read, then a redirect. The click
 is written to D1 and Analytics Engine in `waitUntil`, after the response has
-already been handed back to the visitor.
+already been handed back to the visitor, along with any webhook deliveries.
+
+Some links are not a plain 302 — a cloaked link is framed, a referrer-hidden one
+bounces through a `no-referrer` document, and a deep link hands mobile visitors
+to a native app. All three are still decided from the same single KV read.
 
 The dashboard that creates and reports on these links is a separate Worker in
 [`lordbagel42/simple-link-shortener`](https://github.com/lordbagel42/simple-link-shortener).
@@ -67,6 +71,19 @@ be deployed there too.
 D1 migrations are owned by the dashboard repository — this Worker only reads
 the schema, it never changes it.
 
+### `VISITOR_HASH_SALT`
+
+Set it here as a secret, to the **same value as the dashboard**:
+
+```sh
+npx wrangler secret put VISITOR_HASH_SALT
+```
+
+Both Workers hash `salt:link:ip:user-agent` to decide whether a visitor is new,
+and each falls back to `BETTER_AUTH_SECRET` and then to a built-in constant. If
+the two disagree, the same person counts as new on whichever Worker did not see
+them first, and unique counts drift.
+
 ## Routes
 
 ```jsonc
@@ -105,10 +122,25 @@ npm run dev        # wrangler dev on port 5174
 | `raygen.dev/l/<slug>` | KV lookup, 302, click logged via `waitUntil` |
 | `link.raygen.dev/<slug>` | Same, at the root of a dedicated host |
 | `link.raygen.dev/l/<slug>` | Also works — the prefix is accepted everywhere |
-| `link.raygen.dev/` | Bounces to the dashboard |
+| `<registered domain>/<slug>` | Resolved from the domain's own KV record |
+| `link.raygen.dev/` | The domain's root redirect, or the dashboard |
 | `/healthz` | `200 ok`, answered before slug matching |
-| Anything else | 404 |
+| Anything else | The domain's 404 redirect, or the built-in 404 page |
 
-Disabled and expired links return 410, or 302 to the link's fallback URL if it
-has one. Password-protected links return a form and only redirect on a correct
-`POST`.
+Disabled and expired links return 410, or 302 to the link's fallback URL — or
+the domain's — if there is one. Password-protected links return a form and only
+redirect on a correct `POST`.
+
+## Domains
+
+Slugs are unique per domain, and `SHORT_HOSTS` is no longer the only way to
+serve one. Any hostname registered under **Settings → Domains** in the dashboard
+is published to KV, and this Worker recognises it from there — with its own path
+prefix, root redirect and 404 destination.
+
+Adding a domain is therefore two steps: a Cloudflare route here, and the
+registration in the dashboard. Neither needs a code change.
+
+`SHORT_HOSTS` and `SHORT_PREFIX` still work and are still checked first, because
+they cost a string comparison rather than a KV read. Leave them as they are; the
+domain table is additive.
