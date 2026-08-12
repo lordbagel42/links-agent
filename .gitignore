@@ -1,0 +1,15 @@
+node_modules
+
+# Output
+dist
+.wrangler
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Cloudflare
+.dev.vars
+
+# Generated binding types
+worker-configuration.d.ts

@@ -1,0 +1,22 @@
+{
+	"name": "links-agent",
+	"private": true,
+	"version": "0.1.0",
+	"description": "The edge-placed redirect Worker for raygen.dev short links.",
+	"type": "module",
+	"scripts": {
+		"dev": "wrangler dev --port 5174",
+		"build": "wrangler deploy --dry-run --outdir dist",
+		"deploy": "wrangler deploy",
+		"check": "tsc --noEmit",
+		"cf-typegen": "wrangler types"
+	},
+	"dependencies": {
+		"@lordbagel42/links-core": "^0.1.0"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20260809.1",
+		"typescript": "^6.0.3",
+		"wrangler": "^4.120.0"
+	}
+}
