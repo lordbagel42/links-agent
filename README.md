@@ -9,7 +9,8 @@ The redirect Worker. `example.com/l/<slug>` and `go.example.com/<slug>` become a
 Deploy [`simple-link-shortener`](https://github.com/lordbagel42/simple-link-shortener)
 first — it's the dashboard, and it owns the D1 database, the migrations, and the
 `@lordbagel42/links-core` package this repo installs. Everything here is
-routing, bindings and a `fetch` handler.
+routing, bindings and a `fetch` handler; aliases, patterns and previews all sit
+behind `resolveShortLink`.
 
 Splitting it out buys placement: this Worker runs at the edge nearest the
 visitor, the dashboard runs near D1, and placement is a per-Worker setting. It
@@ -24,16 +25,32 @@ on its own.
 | `example.com/l/<slug>` | KV lookup, 302, click logged via `waitUntil` |
 | `go.example.com/<slug>` | Same, at the root of a dedicated host |
 | `go.example.com/l/<slug>` | Also works — the prefix is accepted everywhere |
+| `go.example.com/f/<anything>` | A pattern slug, if one claims the path |
 | `go.example.com/` | Bounces to the dashboard |
 | `/healthz` | `200 ok`, answered before slug matching |
 | Anything else | 404 |
 
 It handles everything the dashboard can configure on a link: targeting rules
 (country, continent, device, OS, language, referrer — first match wins), UTM
-tags, query forwarding, password unlock (PBKDF2, form served from the edge,
-303 on success), expiry and click caps (410, or a 302 to the fallback URL),
-and per-link redirect status. A KV miss falls back to D1, answers the visitor,
-and repopulates the cache in the background.
+tags, query forwarding, password unlock (PBKDF2, form served from the edge, 303
+on success), expiry and click caps (410, or a 302 to the fallback URL), and
+per-link redirect status. A KV miss falls back to D1, answers the visitor, and
+repopulates the cache in the background.
+
+A link can answer to several slugs. Each is a separate KV key holding a full
+copy of the record, so an alias costs the same single read as the primary — this
+Worker can't tell them apart and doesn't need to.
+
+Pattern slugs (`f/:form`, `docs/*`) are the one thing that can't be found by key.
+They live in a single KV value listing every pattern in precedence order, read
+only when an exact lookup misses on a multi-segment path. Patterns always start
+with a literal segment, so one-segment links never touch it. Whatever a pattern
+captures is substituted into the destination.
+
+Chat clients and crawlers may get an HTML Open Graph card instead of a redirect,
+depending on the link's preview setting — the destination's own tags, fetched
+once and cached in KV, or a branded card. A `target` preview that can't be
+fetched falls back to the redirect. Previews aren't counted as clicks.
 
 ## Setup
 
@@ -65,8 +82,9 @@ build:
 | `LINKS` | KV `link-shortener-LINKS` — the dashboard's |
 | `CLICKS_AE` | Analytics Engine `CLICKS_AE`, optional |
 
-Migrations belong to the dashboard repo; this Worker only reads the schema,
-which is why there's no `migrations_dir` here.
+Migrations belong to the dashboard repo. This Worker reads `link`, `link_slug`
+and `click`, and writes only to `click` and the link's counters — which is why
+there's no `migrations_dir` here.
 
 | Variable | Meaning |
 | --- | --- |

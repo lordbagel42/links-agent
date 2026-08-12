@@ -15,6 +15,10 @@ import {
  * near D1. A redirect is one KV read and a 302; the click write happens in
  * `waitUntil` after the response is already on its way.
  *
+ * That one read covers every slug a link answers to, since each is its own KV
+ * key. Pattern slugs (`f/:form`) and link previews are handled inside
+ * `resolveShortLink` and only ever add work to requests that need them.
+ *
  * The resolution logic itself lives in `@lordbagel42/links-core`, which the
  * dashboard (lordbagel42/simple-link-shortener) also imports, so the two can
  * never drift.
