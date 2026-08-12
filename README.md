@@ -7,6 +7,9 @@ a 302 as fast as Cloudflare can manage: one KV read, then a redirect. The click
 is written to D1 and Analytics Engine in `waitUntil`, after the response has
 already been handed back to the visitor.
 
+Aliases, pattern slugs, and link previews all live behind that same entry point
+— see [Routing behaviour](#routing-behaviour).
+
 The dashboard that creates and reports on these links is a separate Worker in
 [`lordbagel42/simple-link-shortener`](https://github.com/lordbagel42/simple-link-shortener).
 
@@ -65,7 +68,8 @@ be deployed there too.
 | `CLICKS_AE` | Analytics Engine `CLICKS_AE` |
 
 D1 migrations are owned by the dashboard repository — this Worker only reads
-the schema, it never changes it.
+the schema, it never changes it. It reads `link`, `link_slug`, and `click`, and
+writes only to `click` (plus the link's counters).
 
 ## Routes
 
@@ -105,6 +109,7 @@ npm run dev        # wrangler dev on port 5174
 | `raygen.dev/l/<slug>` | KV lookup, 302, click logged via `waitUntil` |
 | `link.raygen.dev/<slug>` | Same, at the root of a dedicated host |
 | `link.raygen.dev/l/<slug>` | Also works — the prefix is accepted everywhere |
+| `link.raygen.dev/f/<anything>` | A pattern slug, if one claims the path |
 | `link.raygen.dev/` | Bounces to the dashboard |
 | `/healthz` | `200 ok`, answered before slug matching |
 | Anything else | 404 |
@@ -112,3 +117,20 @@ npm run dev        # wrangler dev on port 5174
 Disabled and expired links return 410, or 302 to the link's fallback URL if it
 has one. Password-protected links return a form and only redirect on a correct
 `POST`.
+
+A link can answer to several slugs. Each is a separate KV key holding a full
+copy of the record, so an alias costs exactly the same single read as the
+primary — this Worker cannot tell them apart, and does not need to.
+
+Pattern slugs (`f/:form`, `docs/*`) are the one thing that cannot be found by
+key. They live in a single KV value listing every pattern in precedence order,
+read only when an exact lookup misses on a **multi-segment** path. Patterns
+always start with a literal segment, so ordinary one-segment links never touch
+that path at all. Whatever a pattern captures is substituted into the
+destination before the redirect is issued.
+
+Chat clients and crawlers may be answered with an HTML Open Graph card instead
+of a redirect, depending on the link's preview setting — either the
+destination's own tags (fetched once and cached in KV) or a branded card. A
+`target` preview that cannot be fetched falls back to the redirect. Preview
+requests are not counted as clicks, so they do not show up in analytics.
