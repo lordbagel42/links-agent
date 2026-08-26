@@ -26,7 +26,7 @@ on its own.
 | `go.example.com/<slug>` | Same, at the root of a dedicated host |
 | `go.example.com/l/<slug>` | Also works — the prefix is accepted everywhere |
 | `go.example.com/f/<anything>` | A pattern slug, if one claims the path |
-| `go.example.com/` | Bounces to the dashboard |
+| `go.example.com/` | The Linktree-style profile page, or a bounce to the dashboard |
 | `/healthz` | `200 ok`, answered before slug matching |
 | Anything else | 404 |
 
@@ -51,6 +51,12 @@ Chat clients and crawlers may get an HTML Open Graph card instead of a redirect,
 depending on the link's preview setting — the destination's own tags, fetched
 once and cached in KV, or a branded card. A `target` preview that can't be
 fetched falls back to the redirect. Previews aren't counted as clicks.
+
+The host's root serves a Linktree-style **profile page** — an avatar, bio,
+social-icon row and a list of link buttons, all configured from the dashboard's
+Profile tab. It's mirrored into KV like every link record, so rendering it is
+the same single KV read a redirect costs: no D1, no app bundle. When nothing is
+published, the root falls back to bouncing to the dashboard.
 
 ## Setup
 

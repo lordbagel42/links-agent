@@ -2,6 +2,9 @@ import {
 	matchShortLink,
 	notFoundResponse,
 	resolveShortLink,
+	readProfileRecord,
+	profileHasContent,
+	profilePage,
 	appBase,
 	type Env
 } from '@lordbagel42/links-core';
@@ -44,9 +47,22 @@ export default {
 			});
 		}
 
-		// The bare short domain is a friendlier door to the dashboard than a 404.
-		if (url.pathname === '/' && env.APP_URL) {
-			return Response.redirect(appBase(env, url), 302);
+		// The short domain's root is the Linktree-style profile page, when one is
+		// published. It's mirrored into KV by the dashboard, so serving it is the
+		// same single KV read a redirect costs — no D1, no app bundle.
+		if (url.pathname === '/') {
+			const profile = await readProfileRecord(env);
+			if (profile && profileHasContent(profile)) {
+				return new Response(profilePage(profile, { url: `${url.origin}/` }), {
+					headers: {
+						'content-type': 'text/html; charset=utf-8',
+						// Short, so an edit in the dashboard shows up within the minute.
+						'cache-control': 'public, max-age=60'
+					}
+				});
+			}
+			// Nothing published yet: the dashboard is a friendlier door than a 404.
+			if (env.APP_URL) return Response.redirect(appBase(env, url), 302);
 		}
 
 		return notFoundResponse();
